@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, HeartHandshake } from "lucide-react";
 import type { PatientExplanation, PatientGuidance } from "@diagnowise/core";
+import { SourceTag } from "@/components/ui/badges";
 import { ExplanationSection } from "./explanation-section";
 import { submitPatientReport } from "@/app/actions/patient";
 
@@ -26,6 +27,7 @@ export function GuidanceCard({ g }: { g: PatientGuidance }) {
   const tone = g.mode === "crisis" ? "bg-info-wash border-info" : (TONE[g.urgency] ?? TONE.routine);
   return (
     <div className={`rounded-2xl border p-5 mt-6 ${tone}`} role="status">
+      <div className="mb-2"><SourceTag source="system" /></div>
       <div className="flex items-start gap-3">
         {g.mode === "crisis" ? <HeartHandshake size={20} className="mt-0.5 shrink-0" /> : <AlertTriangle size={20} className="mt-0.5 shrink-0" />}
         <h2 className="font-display font-bold text-lg leading-snug">{g.headline}</h2>
@@ -74,6 +76,7 @@ export function ReportForm() {
   const [error, setError] = useState<string | null>(null);
   const [guidance, setGuidance] = useState<PatientGuidance | null>(null);
   const [explanation, setExplanation] = useState<PatientExplanation | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const valid = summary.trim().length > 0 && age.length > 0 && sex !== "" && ack;
 
@@ -82,6 +85,7 @@ export function ReportForm() {
     setError(null);
     setGuidance(null);
     setExplanation(null);
+    setNotice(null);
     const res = await submitPatientReport({
       summary,
       onset: onset.trim() || undefined,
@@ -97,6 +101,7 @@ export function ReportForm() {
     }
     setGuidance(res.guidance);
     setExplanation(res.explanation);
+    setNotice(res.notice);
     router.refresh();
   }
 
@@ -153,6 +158,11 @@ export function ReportForm() {
         </button>
         {error && <p className="text-sm text-danger">{error}</p>}
       </div>
+      {notice && (
+        <p role="status" className="mt-6 rounded-xl border border-border bg-white px-4 py-3 text-sm text-graphite">
+          {notice}
+        </p>
+      )}
       {guidance && <GuidanceCard g={guidance} />}
       {guidance && explanation && <ExplanationSection e={explanation} />}
     </div>

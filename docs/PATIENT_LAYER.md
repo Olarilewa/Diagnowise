@@ -1,5 +1,8 @@
 # Patient layer (V2 Phase 2c)
 
+> **Correction (V2 Phase 1).** Earlier versions of this document said audit events were recorded. Until migration `0010_audit_log_insert.sql` they were silently rejected by row-level security. They are written now and covered by `supabase/tests/06_audit_logging.sql`. For opening readiness see `PATIENT_PORTAL_READINESS.md`.
+
+
 ## What exists
 - `/sign-up/patient` — patient sign-up. **Closed by default**: it shows a "not open yet" notice
   until `PATIENT_SIGNUP_ENABLED=true` is set. Not linked from any marketing page.

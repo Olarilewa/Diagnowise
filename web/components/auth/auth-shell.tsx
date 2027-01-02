@@ -40,17 +40,17 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
 
           <div className="mt-10 border-t border-white/15 pt-6">
             <p className="mb-4 text-[12px] font-semibold uppercase tracking-[0.14em] text-white/55">How we label everything you see</p>
-            <dl className="space-y-3.5">
+            <ul className="space-y-3.5">
               {TRUST_LABELS.map((t) => (
-                <div key={t.label} className="flex items-baseline gap-3">
-                  <span className={`mt-[3px] inline-block h-2.5 w-2.5 shrink-0 translate-y-px rounded-full ${t.dot}`} />
-                  <div className="text-[14px] leading-snug">
-                    <dt className="inline font-semibold text-white">{t.label}</dt>
-                    <dd className="inline text-white/60"> &mdash; {t.meaning}</dd>
-                  </div>
-                </div>
+                <li key={t.label} className="flex items-baseline gap-3">
+                  <span aria-hidden="true" className={`mt-[3px] inline-block h-2.5 w-2.5 shrink-0 translate-y-px rounded-full ${t.dot}`} />
+                  <span className="text-[14px] leading-snug">
+                    <strong className="font-semibold text-white">{t.label}</strong>
+                    <span className="text-white/60"> &mdash; {t.meaning}</span>
+                  </span>
+                </li>
               ))}
-            </dl>
+            </ul>
           </div>
         </div>
 

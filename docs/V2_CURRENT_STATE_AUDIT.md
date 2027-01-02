@@ -100,6 +100,10 @@ flows with real data, the OpenAI and Google adapters against real APIs, load, se
 | F13 | Sign-up gate for patients is UI-level only | Documented | Low |
 No hard-coded secrets were found by a pattern scan of the tree.
 
+**Status after the patient-portal readiness slice of phase 1:** F2 fixed (migration 0010, SQL suite 06, mutation-checked). F6 closed for the patient report path only (hourly and daily caps); the clinician endpoints are still uncapped.
+F7 partly: CI and a SQL test runner are added but have not yet run on GitHub; governance files are still missing. F8 partly: baseline headers added, CSP in report-only mode. F11 partly: patients can delete a report and export their data; account deletion and retention are not built.
+F1, F3, F4, F5 and F9 are unchanged.
+
 ## 10. Architecture gaps against the five engines
 | Engine | Today | Gap |
 |---|---|---|

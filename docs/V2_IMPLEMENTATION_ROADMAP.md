@@ -27,6 +27,8 @@ CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, issue and PR templates; correct the ear
 **Exit:** audit rows demonstrably written under RLS (new SQL test); `npm audit` shows no critical or high advisory that is applicable, or each is documented as not applicable; CI green on a pull request; limits proven by tests.
 **Risk:** the Next.js major upgrade may change middleware, server actions or caching; do it alone, behind the full test suite and a manual smoke test of auth, case creation and the patient flow.
 
+**Progress on phase 1:** the patient-portal slice is done (F2, patient-path F6, partial F7, F8 and F11); see `PATIENT_PORTAL_READINESS.md`. Still open in phase 1: dependency upgrades (F5), clinician-endpoint limits, governance files, account deletion and retention.
+
 ## Phase 2: Reasoning state model and reassessment
 **Scope:** diagnosis states (`possible, differential, working, confirmed, ruled_out, unresolved`) with clinician-only transitions, UPDATE policy limited to the case's clinician, audit events, UI actions in the workspace (F3); this also
 sets `working_diagnosis`, making contradiction detection reachable (F1); versioned analysis runs with `superseded_by` and a "what changed" view (F4); anchoring and premature-closure prompts.

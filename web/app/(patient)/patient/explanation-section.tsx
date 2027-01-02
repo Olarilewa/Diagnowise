@@ -1,4 +1,5 @@
 import { Info } from "lucide-react";
+import { AIBanner } from "@/components/ui/badges";
 import type { PatientExplanation } from "@diagnowise/core";
 
 const Label = ({ children }: { children: React.ReactNode }) => <h4 className="mt-4 text-[12px] font-semibold uppercase tracking-[0.1em] text-slate-2">{children}</h4>;
@@ -23,6 +24,9 @@ export function ExplanationSection({ e }: { e: PatientExplanation }) {
       <h2 id="explain-heading" className="font-display text-[24px] font-semibold tracking-tight">
         What might be going on
       </h2>
+      <div className="mt-2">
+        <AIBanner label="AI-generated. For understanding only." />
+      </div>
       <div className="mt-3 space-y-3.5 text-[16px] leading-[1.7] text-graphite">
         {e.overview.map((p) => (
           <p key={p}>{p}</p>

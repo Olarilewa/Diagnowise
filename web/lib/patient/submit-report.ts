@@ -15,9 +15,10 @@
  *     fails validation twice, or the provider errors, the patient still gets the guidance.
  *  4. If the whole AI analysis fails, the patient gets fail-safe "see a clinician soon" guidance.
  *  5. Guidance is returned even if saving the report fails.
- *  6. The patient must acknowledge that their text is processed by an AI service. The audit event
+ *  6. Each patient has hourly and daily caps on AI-assisted reports (cost and abuse guard); see overLimit.
+ *  7. The patient must acknowledge that their text is processed by an AI service. The audit event
  *     records the urgency tier, never the patient's words.
- *  7. The saved report records only the NAMES of the possible conditions the patient was shown, so
+ *  8. The saved report records only the NAMES of the possible conditions the patient was shown, so
  *     a clinician who receives the report knows what the patient has been told.
  */
 
@@ -50,8 +51,41 @@ export const patientReportInputSchema = z.object({
 });
 export type PatientReportInput = z.infer<typeof patientReportInputSchema>;
 
+export interface ReportLimits {
+  perHour: number;
+  perDay: number;
+}
+
+/** Caps on AI-assisted reports per patient. Each report triggers several paid model calls, so this is also the cost guard. */
+export function reportLimitsFromEnv(env: Record<string, string | undefined> = process.env): ReportLimits {
+  const n = (v: string | undefined, fallback: number) => {
+    const x = Number.parseInt(v ?? "", 10);
+    return Number.isFinite(x) && x > 0 ? x : fallback;
+  };
+  return { perHour: n(env.PATIENT_REPORTS_PER_HOUR, 5), perDay: n(env.PATIENT_REPORTS_PER_DAY, 20) };
+}
+
+export const LIMIT_NOTICE =
+  "You have reached the limit for AI-assisted guidance for now, so this was not analysed and was not saved. If you are worried about your health, please contact a clinician. You can try again later.";
+
+/**
+ * True when the patient is over a limit. Fails CLOSED for the AI path: if usage cannot be read, the AI is not called
+ * (the patient still gets the fixed-copy guidance, and emergency screening is never affected).
+ */
+async function overLimit(supabase: SupabaseClient<Database>, patientId: string, limits: ReportLimits, now: Date): Promise<boolean> {
+  const dayAgo = new Date(now.getTime() - 24 * 3600_000).toISOString();
+  const { data, error } = await supabase.from("patient_reports").select("created_at").eq("patient_id", patientId).gte("created_at", dayAgo).order("created_at", { ascending: false }).limit(500);
+  if (error || !data) return true;
+  const hourAgo = now.getTime() - 3600_000;
+  const lastHour = data.filter((r) => Date.parse(r.created_at) >= hourAgo).length;
+  return data.length >= limits.perDay || lastHour >= limits.perHour;
+}
+
 export interface PatientReportDeps {
   supabase: SupabaseClient<Database>;
+  /** Per-patient caps; defaults come from PATIENT_REPORTS_PER_HOUR / PATIENT_REPORTS_PER_DAY (5 and 20). */
+  limits?: ReportLimits;
+  now?: Date;
   /** Injectable for tests; defaults to createStatelessOrchestrator(). */
   orchestratorFactory?: () => ReasoningOrchestrator;
   /**
@@ -68,6 +102,8 @@ export interface PatientReportResult {
   /** null if the report could not be saved (guidance is still returned). */
   reportId: string | null;
   assessedByAi: boolean;
+  /** True when the patient hit the usage limit: nothing was sent to a model and nothing was saved. */
+  limited: boolean;
 }
 
 async function runAnalysis(orchestrator: ReasoningOrchestrator, input: PatientReportInput) {
@@ -99,6 +135,11 @@ export async function handlePatientReport(deps: PatientReportDeps, rawInput: unk
 
   let analysis: PatientGuidanceInput | null = null;
   let explanation: PatientExplanation | null = null;
+  // Emergencies are never rate limited: safety screening involves no model and must always answer.
+  const limited = !emergency && (await overLimit(deps.supabase, user.id, deps.limits ?? reportLimitsFromEnv(), deps.now ?? new Date()));
+  if (limited) {
+    return { guidance: buildPatientGuidance({ analysis: null, patientText }), explanation: null, reportId: null, assessedByAi: false, limited: true };
+  }
   if (!emergency) {
     const orchestrator = (deps.orchestratorFactory ?? createStatelessOrchestrator)();
     try {
@@ -154,5 +195,5 @@ export async function handlePatientReport(deps: PatientReportDeps, rawInput: unk
     });
   }
 
-  return { guidance, explanation, reportId, assessedByAi: analysis !== null };
+  return { guidance, explanation, reportId, assessedByAi: analysis !== null, limited: false };
 }

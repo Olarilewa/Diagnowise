@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NullLogger, PATIENT_EXPLANATION_DISCLAIMER, ProviderError, ReasoningOrchestrator, type CompletionResult, type ModelProvider } from "@diagnowise/core";
 import { createFakeSupabase } from "./fake-supabase";
-import { handlePatientReport } from "../lib/patient/submit-report";
+import { LIMIT_NOTICE, handlePatientReport, reportLimitsFromEnv } from "../lib/patient/submit-report";
 import {
   handleContradictionsRequest,
   handleDifferentialRequest,
@@ -220,4 +220,72 @@ test("patients cannot reach the raw clinical endpoints (they return named diagno
   for (const [name, handler] of [["differential", handleDifferentialRequest], ["red-flags", handleRedFlagsRequest], ["missing-information", handleMissingInformationRequest], ["follow-up", handleFollowUpRequest], ["contradictions", handleContradictionsRequest]] as const) {
     await assert.rejects(() => handler(deps, body), (e: any) => e.status === 403, name);
   }
+});
+
+// ---------------- usage limits (cost and abuse guard) ----------------
+const NOW = new Date("2026-12-10T12:00:00Z");
+const seeded = (times: string[]) =>
+  createFakeSupabase({ authUser: PATIENT, tables: { users: [...USERS], patient_reports: times.map((t, i) => ({ id: `old-${i}`, patient_id: PATIENT.id, summary: "earlier", details: {}, created_at: t })) } });
+const within = (n: number, minutesAgo = 30) => Array.from({ length: n }, (_, i) => new Date(NOW.getTime() - (minutesAgo + i) * 60_000).toISOString());
+
+test("limits: defaults, overrides, and nonsense falling back to defaults", () => {
+  assert.deepEqual(reportLimitsFromEnv({}), { perHour: 5, perDay: 20 });
+  assert.deepEqual(reportLimitsFromEnv({ PATIENT_REPORTS_PER_HOUR: "2", PATIENT_REPORTS_PER_DAY: "7" }), { perHour: 2, perDay: 7 });
+  assert.deepEqual(reportLimitsFromEnv({ PATIENT_REPORTS_PER_HOUR: "abc", PATIENT_REPORTS_PER_DAY: "-3" }), { perHour: 5, perDay: 20 });
+});
+
+test("limits: at the hourly cap nothing is sent to a model, nothing is saved, and the patient is told why", async () => {
+  const supabase = seeded(within(5));
+  const r = await handlePatientReport({ supabase, orchestratorFactory: mustNotCallAi, explanationEnabled: true, now: NOW }, VALID);
+  assert.equal(r.limited, true);
+  assert.equal(r.assessedByAi, false);
+  assert.equal(r.explanation, null);
+  assert.equal(r.reportId, null);
+  assert.ok(r.guidance.headline.length > 0, "the patient still gets fixed-copy guidance");
+  const { data } = await supabase.from("patient_reports");
+  assert.equal(data.length, 5, "no new row was written");
+  assert.ok(LIMIT_NOTICE.includes("contact a clinician"));
+});
+
+test("limits: under the cap the report proceeds normally", async () => {
+  const provider = new SequenceProvider(FIVE);
+  const r = await handlePatientReport({ supabase: seeded(within(4)), orchestratorFactory: orchestratorOver(provider), explanationEnabled: true, now: NOW }, VALID);
+  assert.equal(r.limited, false);
+  assert.equal(provider.calls, 5);
+});
+
+test("limits: the daily cap applies even when the hourly cap is not reached", async () => {
+  const spread = Array.from({ length: 20 }, (_, i) => new Date(NOW.getTime() - (90 + i * 60) * 60_000).toISOString().replace(/^/, ""));
+  const recent = spread.filter((t) => Date.parse(t) > NOW.getTime() - 24 * 3600_000);
+  assert.ok(recent.length >= 20 - 1);
+  const r = await handlePatientReport({ supabase: seeded(recent.slice(0, 20)), orchestratorFactory: mustNotCallAi, now: NOW, limits: { perHour: 5, perDay: recent.slice(0, 20).length } }, VALID);
+  assert.equal(r.limited, true);
+});
+
+test("limits: old reports outside the windows do not count", async () => {
+  const old = Array.from({ length: 30 }, (_, i) => new Date(NOW.getTime() - (25 + i) * 3600_000).toISOString());
+  const provider = new SequenceProvider(FIVE);
+  const r = await handlePatientReport({ supabase: seeded(old), orchestratorFactory: orchestratorOver(provider), explanationEnabled: true, now: NOW }, VALID);
+  assert.equal(r.limited, false);
+});
+
+test("limits: EMERGENCY and CRISIS text is never limited, even at the cap, and is still answered and saved", async () => {
+  for (const summary of ["I can't breathe", "I want to die"]) {
+    const supabase = seeded(within(5));
+    const r = await handlePatientReport({ supabase, orchestratorFactory: mustNotCallAi, now: NOW }, { ...VALID, summary });
+    assert.equal(r.limited, false);
+    assert.equal(r.guidance.urgency, "emergency");
+    assert.ok(r.reportId);
+  }
+});
+
+test("limits: if usage cannot be read, the AI is NOT called (fails closed) but guidance is still returned", async () => {
+  const real = seeded([]);
+  const broken = {
+    ...real,
+    from: (t: string) => (t === "patient_reports" ? { select: () => ({ eq: () => ({ gte: () => ({ order: () => ({ limit: async () => ({ data: null, error: { message: "db down" } }) }) }) }) }) } : real.from(t)),
+  } as any;
+  const r = await handlePatientReport({ supabase: broken, orchestratorFactory: mustNotCallAi, now: NOW }, VALID);
+  assert.equal(r.limited, true);
+  assert.ok(r.guidance.headline.length > 0);
 });

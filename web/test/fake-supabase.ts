@@ -2,7 +2,7 @@
  * A purpose-built fake, not a generic ORM mock — supports exactly the
  * chained query patterns actually used across lib/security/auth.ts,
  * lib/clinical/handlers.ts, and lib/clinical/persist-analysis.ts
- * (.select/.eq/.single/.maybeSingle/.insert/.order/.limit), backed by a
+ * (.select/.eq/.gte/.single/.maybeSingle/.insert/.delete/.order/.limit), backed by a
  * plain in-memory table of rows per table name. It deliberately ignores
  * which columns `.select()` asks for (returns whole stored rows) and
  * doesn't implement real PostgREST relational embedding — tests seed
@@ -20,12 +20,12 @@ export function createFakeSupabase(config: { tables?: Record<string, any[]>; aut
   const tables: Record<string, any[]> = config.tables ?? {};
   let insertCounter = 0;
 
-  function matchesFilters(row: any, filters: [string, any][]): boolean {
-    return filters.every(([col, val]) => row[col] === val);
-  }
+  type Pred = (row: any) => boolean;
 
   function builder(table: string) {
-    const filters: [string, any][] = [];
+    const preds: Pred[] = [];
+    let deleteMode = false;
+    let deletedRows: any[] | null = null;
     let insertedRows: any[] | null = null;
     let orderCol: string | null = null;
     let orderAscending = true;
@@ -33,7 +33,16 @@ export function createFakeSupabase(config: { tables?: Record<string, any[]>; aut
 
     function resolveRows(): any[] {
       if (insertedRows) return insertedRows;
-      let rows = (tables[table] ?? []).filter((r) => matchesFilters(r, filters));
+      if (deleteMode) {
+        // Deleting happens when the query is awaited, like the real client; the deleted rows are what .select() returns.
+        if (!deletedRows) {
+          const all = tables[table] ?? [];
+          deletedRows = all.filter((r) => preds.every((p) => p(r)));
+          tables[table] = all.filter((r) => !deletedRows!.includes(r));
+        }
+        return deletedRows;
+      }
+      let rows = (tables[table] ?? []).filter((r) => preds.every((p) => p(r)));
       if (orderCol) {
         const col = orderCol;
         rows = [...rows].sort((a, b) => (orderAscending ? 1 : -1) * (a[col] > b[col] ? 1 : -1));
@@ -47,7 +56,15 @@ export function createFakeSupabase(config: { tables?: Record<string, any[]>; aut
         return api;
       },
       eq(col: string, val: any) {
-        filters.push([col, val]);
+        preds.push((r) => r[col] === val);
+        return api;
+      },
+      gte(col: string, val: any) {
+        preds.push((r) => r[col] !== undefined && r[col] >= val);
+        return api;
+      },
+      delete() {
+        deleteMode = true;
         return api;
       },
       order(col: string, opts?: { ascending?: boolean }) {
@@ -63,7 +80,7 @@ export function createFakeSupabase(config: { tables?: Record<string, any[]>; aut
         const arr = Array.isArray(rows) ? rows : [rows];
         tables[table] = tables[table] ?? [];
         insertedRows = arr.map((r: any) => {
-          const withId = { id: `fake-id-${++insertCounter}`, ...r };
+          const withId = { id: `fake-id-${++insertCounter}`, created_at: new Date().toISOString(), ...r };
           tables[table]!.push(withId);
           return withId;
         });

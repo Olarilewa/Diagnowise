@@ -130,6 +130,9 @@ export async function recordAuditEvent(
     metadata: params.metadata ?? {},
   });
   if (error) {
-    console.error("Failed to write audit log", { params, error });
+    // Deliberately does not throw: a logging fault must not block a clinician or a patient in the middle of care.
+    // But it must be impossible to miss in server logs and monitoring, so it is one stable, searchable line that
+    // never includes the event's metadata (which can describe a patient's case).
+    console.error(`AUDIT_WRITE_FAILED action=${params.action} entity=${params.entity} code=${error.code ?? "unknown"}`);
   }
 }
